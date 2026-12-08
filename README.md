@@ -24,6 +24,10 @@ Every model is written from scratch in NumPy / SciPy, documented with its maths,
 
 The maths behind each model is in **[docs/pricing.md](docs/pricing.md)**, with a full write-up of Heston in **[docs/heston_model.pdf](docs/heston_model.pdf)**.
 
+## Market analysis toolkit
+
+[`market-analysis/`](market-analysis/) holds Excel/VBA and Python dashboards used for discretionary macro trading: Black-Scholes-Merton scenario sheet, central-bank rate-hike probabilities, COT positioning, cross-country macro comparison and an FX flow network (`Flows.py`). Some sheets connect to LSEG Workspace.
+
 ## Suggested order
 
 1. `black_scholes`: the building block everything else is checked against.
@@ -56,6 +60,7 @@ trading-lab/
 │   ├── data/             # (planned) API clients: weather, power, gas, positioning, macro
 │   ├── energy/           # (planned) forecasting, storage, fundamentals
 │   └── plotting.py       # shared chart style
+├── market-analysis/      # Excel/VBA + Python macro dashboards: rates, COT, FX flows, BSM
 ├── notebooks/            # worked examples with plots
 ├── tests/                # pytest suite = specification, run on every push by GitHub Actions
 └── docs/                 # maths write-up and figures
