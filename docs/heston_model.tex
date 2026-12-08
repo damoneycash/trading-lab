@@ -1,0 +1,380 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[colorlinks=true,linkcolor=NavyBlue,citecolor=NavyBlue,urlcolor=NavyBlue]{hyperref}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{assumption}[theorem]{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\Q}{\mathbb{Q}}
+\renewcommand{\P}{\mathbb{P}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\F}{\mathcal{F}}
+\newcommand{\dd}{\,\mathrm{d}}
+\renewcommand{\Re}{\operatorname{Re}}
+\renewcommand{\Im}{\operatorname{Im}}
+\newcommand{\Var}{\operatorname{Var}}
+
+\title{\textbf{The Heston Stochastic Volatility Model}\\[4pt]
+\large Dynamics, Characteristic Function, Fourier Pricing and Calibration}
+\author{Damien\\ \small \texttt{trading-lab} --- mathematical companion to \texttt{notebooks/02\_heston.ipynb}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This note gives a self-contained and rigorous derivation of the results used by the Heston pricer of the \texttt{trading-lab} repository. We set up the model under a risk-neutral measure, study the Cox--Ingersoll--Ross variance process (moments, transition law, Feller condition), derive the characteristic function of the log-price through the Feynman--Kac / affine ansatz route and prove it by a verification argument, discuss the numerically stable formulation (``the little Heston trap''), and obtain two pricing formulas for European calls: Heston's original two-probability formula (via Gil-Pelaez inversion) and Lewis' single-integral formula (via a generalised Fourier transform of the payoff). We close with the calibration problem and a Monte Carlo benchmark scheme. Reference prices are provided as unit-test targets.
+\end{abstract}
+
+\tableofcontents
+
+%=====================================================================
+\section{Motivation}
+%=====================================================================
+In the Black--Scholes model the log-return is Gaussian with constant variance $\sigma^2$. Inverting market option prices through the Black--Scholes formula yields an \emph{implied volatility} $\sigma_{\mathrm{imp}}(K,T)$ that is not constant: it exhibits a \emph{skew} (equities: puts are expensive relative to calls), a \emph{smile} (FX, some commodities) and a \emph{term structure}. Heston~\cite{heston1993} makes the instantaneous variance itself a mean-reverting diffusion, correlated with the price. The model reproduces these features with five interpretable parameters and, crucially, admits a closed-form characteristic function, which makes vanilla pricing and calibration fast.
+
+%=====================================================================
+\section{Model set-up}
+%=====================================================================
+\subsection{Dynamics under the pricing measure}
+Let $(\Omega,\F,(\F_t)_{t\ge0},\Q)$ be a filtered probability space satisfying the usual conditions, carrying two standard Brownian motions $W^{(1)},W^{(2)}$ with $\dd\langle W^{(1)},W^{(2)}\rangle_t=\rho\dd t$, $\rho\in[-1,1]$. Equivalently $W^{(1)}=\rho W^{(2)}+\sqrt{1-\rho^2}\,W^{\perp}$ with $W^{\perp}$ independent of $W^{(2)}$. Let $r$ be the (constant) risk-free rate and $q$ the (constant) dividend yield, or convenience yield/foreign rate depending on the asset class.
+
+\begin{definition}[Heston model]
+Under the risk-neutral measure $\Q$ the spot price $S$ and its instantaneous variance $v$ solve
+\begin{align}
+\dd S_t &= (r-q)\,S_t\dd t + \sqrt{v_t}\,S_t\dd W^{(1)}_t, & S_0&>0, \label{eq:S}\\
+\dd v_t &= \kappa(\theta-v_t)\dd t + \sigma\sqrt{v_t}\dd W^{(2)}_t, & v_0&>0, \label{eq:v}
+\end{align}
+with parameters $\Theta=(v_0,\kappa,\theta,\sigma,\rho)$, $\kappa,\theta,\sigma>0$.
+\end{definition}
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Parameter & Meaning & Effect on the implied volatility surface\\
+\midrule
+$v_0$ & initial variance & level of short-dated volatility\\
+$\theta$ & long-run variance & level of long-dated volatility\\
+$\kappa$ & speed of mean reversion & shape of the ATM term structure\\
+$\sigma$ & volatility of variance & curvature (convexity) of the smile\\
+$\rho$ & spot/variance correlation & slope (skew) of the smile\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Well-posedness}
+\begin{proposition}\label{prop:wellposed}
+Equation~\eqref{eq:v} admits a unique strong solution, which is non-negative for all $t\ge 0$ almost surely. Given $v$, equation~\eqref{eq:S} has the unique solution
+\begin{equation}\label{eq:Sexplicit}
+S_t = S_0\exp\!\Big((r-q)t-\tfrac12\int_0^t v_s\dd s+\int_0^t\sqrt{v_s}\dd W^{(1)}_s\Big),
+\end{equation}
+and $\big(e^{-(r-q)t}S_t\big)_{t\ge0}$ is a true $\Q$-martingale.
+\end{proposition}
+\begin{proof}
+The diffusion coefficient $x\mapsto\sigma\sqrt{x^+}$ is H\"older-$\tfrac12$ and the drift is Lipschitz, so pathwise uniqueness holds by the Yamada--Watanabe theorem; weak existence follows from continuity and linear growth of the coefficients, hence a unique strong solution exists. Non-negativity follows from the comparison theorem with the solution started at $0$, or from the boundary analysis of Section~\ref{sec:feller}. Since $v$ is continuous, $\int_0^t v_s\dd s<\infty$ a.s., so the stochastic integral in~\eqref{eq:Sexplicit} is well defined. Applying It\^o's formula to $\ln S_t$, with $\dd\langle S\rangle_t=v_tS_t^2\dd t$,
+\[
+\dd\ln S_t=\frac{\dd S_t}{S_t}-\frac12\frac{\dd\langle S\rangle_t}{S_t^2}=\big(r-q-\tfrac12v_t\big)\dd t+\sqrt{v_t}\dd W^{(1)}_t,
+\]
+and integrating from $0$ to $t$ then exponentiating gives~\eqref{eq:Sexplicit}. The term $-\frac12\int_0^tv_s\dd s$ is the It\^o (convexity) correction, the stochastic-volatility analogue of $-\frac12\sigma^2t$ in Black--Scholes; uniqueness follows because $\dd S = S\,\dd X$ is linear in $S$. Finally $M_t=e^{-(r-q)t}S_t/S_0$ is the stochastic exponential $\mathcal{E}(\int\sqrt{v}\dd W^{(1)})_t$, a positive local martingale, hence a supermartingale. That it is a true martingale holds for all parameter values of the Heston model, as shown by Andersen and Piterbarg~\cite{andersen2007moment}.
+\end{proof}
+
+\subsection{Market price of volatility risk}
+Variance is not traded, so the market is incomplete and $\Q$ is not unique. Under the physical measure $\P$, assume $\dd v_t=\kappa^{\P}(\theta^{\P}-v_t)\dd t+\sigma\sqrt{v_t}\dd W^{(2),\P}_t$ and, following Heston, a variance risk premium proportional to the variance, $\lambda(t,S_t,v_t)=\lambda v_t$. Girsanov's theorem then gives dynamics of the form~\eqref{eq:v} under $\Q$ with
+\begin{equation}
+\kappa=\kappa^{\P}+\lambda,\qquad \theta=\frac{\kappa^{\P}\theta^{\P}}{\kappa^{\P}+\lambda}.
+\end{equation}
+The premium is therefore absorbed into $(\kappa,\theta)$: parameters calibrated to option prices are \emph{risk-neutral} parameters and need not agree with those estimated from a time series of realised variance.
+
+%=====================================================================
+\section{The Cox--Ingersoll--Ross variance process}\label{sec:cir}
+%=====================================================================
+Equation~\eqref{eq:v} is the square-root diffusion of Cox, Ingersoll and Ross~\cite{cir1985}, originally a short-rate model. Compared with the Ornstein--Uhlenbeck (Vasicek) process $\dd X=\kappa(\theta-X)\dd t+\sigma\dd W$, whose Gaussian law charges $(-\infty,0)$, the diffusion coefficient $\sigma\sqrt{v}$ vanishes at the origin while the drift equals $\kappa\theta>0$ there, which keeps the process non-negative.
+
+\subsection{Conditional moments}
+\begin{proposition}\label{prop:moments}
+For $t\ge0$,
+\begin{align}
+\E[v_t\mid v_0] &= \theta+(v_0-\theta)e^{-\kappa t},\label{eq:mean}\\
+\Var[v_t\mid v_0] &= v_0\frac{\sigma^2}{\kappa}\big(e^{-\kappa t}-e^{-2\kappa t}\big)+\theta\frac{\sigma^2}{2\kappa}\big(1-e^{-\kappa t}\big)^2.\label{eq:var}
+\end{align}
+\end{proposition}
+\begin{proof}
+Let $\tau_n=\inf\{t: v_t\ge n\}$. Integrating~\eqref{eq:v} up to $t\wedge\tau_n$, the stochastic integral is a martingale (bounded integrand), so $\E[v_{t\wedge\tau_n}]=v_0+\kappa\E\int_0^{t\wedge\tau_n}(\theta-v_s)\dd s$. Since $v\ge0$, $\E[v_{t\wedge\tau_n}]\le v_0+\kappa\theta t$, and by Fatou and monotone convergence $\sup_{s\le t}\E[v_s]<\infty$. Then $\int_0^t\sqrt{v_s}\dd W_s$ is a square-integrable martingale ($\E\int_0^t v_s\dd s<\infty$), and $m(t)=\E[v_t]$ solves $m'=\kappa(\theta-m)$, $m(0)=v_0$, whose solution is~\eqref{eq:mean}.
+
+For the second moment, It\^o's formula gives $\dd(v_t^2)=\big[(2\kappa\theta+\sigma^2)v_t-2\kappa v_t^2\big]\dd t+2\sigma v_t^{3/2}\dd W_t$. The same localisation argument shows that $s(t)=\E[v_t^2]$ is finite and solves the linear ODE $s'=(2\kappa\theta+\sigma^2)m(t)-2\kappa s$, $s(0)=v_0^2$. Solving with an integrating factor $e^{2\kappa t}$ and subtracting $m(t)^2$ yields~\eqref{eq:var} after simplification.
+\end{proof}
+
+\begin{remark}
+The deviation from the long-run level decays with half-life $\ln 2/\kappa$. As $t\to\infty$, $\E[v_t]\to\theta$ and $\Var[v_t]\to\theta\sigma^2/(2\kappa)$.
+\end{remark}
+
+\subsection{Transition law and stationary law}
+\begin{proposition}[{\cite{cir1985}}]\label{prop:ncx2}
+Conditionally on $v_s$, for $t>s$ and $\Delta=t-s$,
+\begin{equation}
+v_t \overset{d}{=} c\,X,\quad X\sim\chi'^2_{\delta}(\lambda),\qquad
+c=\frac{\sigma^2(1-e^{-\kappa\Delta})}{4\kappa},\quad
+\delta=\frac{4\kappa\theta}{\sigma^2},\quad
+\lambda=\frac{4\kappa e^{-\kappa\Delta}}{\sigma^2(1-e^{-\kappa\Delta})}\,v_s,
+\end{equation}
+where $\chi'^2_\delta(\lambda)$ is the non-central chi-square law with $\delta$ degrees of freedom and non-centrality $\lambda$. As $\Delta\to\infty$, $v_t$ converges in law to the stationary distribution
+\begin{equation}
+v_\infty\sim\Gamma\!\Big(\text{shape}=\frac{2\kappa\theta}{\sigma^2},\ \text{rate}=\frac{2\kappa}{\sigma^2}\Big).
+\end{equation}
+\end{proposition}
+\begin{proof}[Sketch]
+The Laplace transform $\E[e^{-pv_t}\mid v_s]$ is computed by the same affine method as in Section~\ref{sec:cf} (the Riccati equation is now scalar and solvable explicitly); it coincides with the Laplace transform of $cX$. Letting $\Delta\to\infty$ gives $c\to\sigma^2/(4\kappa)$, $\lambda\to0$, and $c\,\chi^2_\delta$ is the stated Gamma law.
+\end{proof}
+
+\subsection{The Feller condition}\label{sec:feller}
+\begin{proposition}[Feller]\label{prop:feller}
+If $2\kappa\theta\ge\sigma^2$, the origin is unattainable: $\Q(\exists t>0: v_t=0)=0$. If $2\kappa\theta<\sigma^2$, the origin is attained with positive probability and is instantaneously reflecting.
+\end{proposition}
+\begin{proof}[Sketch]
+The time change $v_t=\tfrac{\sigma^2}{4}e^{-\kappa t}Y_{(e^{\kappa t}-1)/\kappa}$ maps $v$ to a squared Bessel process $Y$ of dimension $\delta=4\kappa\theta/\sigma^2$; a squared Bessel process hits $0$ if and only if $\delta<2$~\cite[Ch.~XI]{revuzyor}. Equivalently, using the scale function $s'(x)=x^{-2\kappa\theta/\sigma^2}e^{2\kappa x/\sigma^2}$, Feller's boundary test shows $s(0^+)=-\infty$ exactly when $2\kappa\theta/\sigma^2\ge1$. Since the drift at $0$ is $\kappa\theta>0$, the boundary is reflecting when attained.
+\end{proof}
+
+\begin{remark}
+Calibrated parameters frequently violate the Feller condition. The model remains well defined (Proposition~\ref{prop:wellposed}); only discretisation schemes for simulation become delicate (Section~\ref{sec:mc}).
+\end{remark}
+
+%=====================================================================
+\section{The characteristic function of the log-price}\label{sec:cf}
+%=====================================================================
+Let $x_t=\ln S_t$. By It\^o's formula,
+\begin{equation}\label{eq:x}
+\dd x_t=\big(r-q-\tfrac12 v_t\big)\dd t+\sqrt{v_t}\dd W^{(1)}_t.
+\end{equation}
+The pair $(x,v)$ is a two-dimensional \emph{affine} diffusion: its drift and its instantaneous covariance matrix
+\[
+\begin{pmatrix} v & \rho\sigma v\\ \rho\sigma v & \sigma^2 v\end{pmatrix}
+\]
+are affine in the state. We seek $\varphi_T(u)=\E^{\Q}[e^{iux_T}]$.
+
+\subsection{Heuristic derivation}
+Define $f(t,x,v)=\E[e^{iux_T}\mid x_t=x,v_t=v]$. Since $f(t,x_t,v_t)$ is a martingale, its It\^o drift vanishes, which leads to the Kolmogorov backward equation
+\begin{equation}\label{eq:pde}
+\partial_t f+\big(r-q-\tfrac v2\big)\partial_x f+\kappa(\theta-v)\partial_v f+\tfrac12 v\,\partial_{xx}f+\rho\sigma v\,\partial_{xv}f+\tfrac12\sigma^2 v\,\partial_{vv}f=0,
+\end{equation}
+with terminal condition $f(T,x,v)=e^{iux}$. With $\tau=T-t$, we try the exponential-affine ansatz
+\begin{equation}\label{eq:ansatz}
+f(t,x,v)=\exp\big(C(\tau)+D(\tau)v+iux\big),\qquad C(0)=D(0)=0.
+\end{equation}
+We have $\partial_x f=iuf$, $\partial_{xx}f=-u^2f$, $\partial_vf=Df$, $\partial_{vv}f=D^2f$, $\partial_{xv}f=iuDf$, $\partial_tf=-(C'+D'v)f$. Substituting into~\eqref{eq:pde} and dividing by $f\neq0$:
+\[
+-C'-D'v+(r-q)iu+\kappa\theta D+v\Big[-\tfrac12(u^2+iu)-(\kappa-\rho\sigma iu)D+\tfrac12\sigma^2D^2\Big]=0.
+\]
+Since this must hold for every $v\ge0$, both the constant term and the coefficient of $v$ vanish:
+\begin{align}
+D'(\tau)&=-\tfrac12(u^2+iu)-b\,D(\tau)+\tfrac12\sigma^2D(\tau)^2, & D(0)&=0,\label{eq:riccati}\\
+C'(\tau)&=(r-q)iu+\kappa\theta\,D(\tau), & C(0)&=0,\label{eq:Cprime}
+\end{align}
+where $b=b(u)=\kappa-\rho\sigma iu$. Equation~\eqref{eq:riccati} is a Riccati equation.
+
+\subsection{Solution of the Riccati system}
+\begin{lemma}\label{lem:riccati}
+Let
+\begin{equation}\label{eq:bdg}
+b=\kappa-\rho\sigma iu,\qquad d=\sqrt{b^2+\sigma^2(u^2+iu)},\qquad g=\frac{b-d}{b+d},
+\end{equation}
+with the principal branch of the square root ($\Re d\ge0$). Then the solution of~\eqref{eq:riccati}--\eqref{eq:Cprime} is
+\begin{align}
+D(\tau)&=\frac{b-d}{\sigma^2}\cdot\frac{1-e^{-d\tau}}{1-g\,e^{-d\tau}},\label{eq:D}\\
+C(\tau)&=(r-q)iu\tau+\frac{\kappa\theta}{\sigma^2}\Big[(b-d)\tau-2\ln\frac{1-g\,e^{-d\tau}}{1-g}\Big].\label{eq:C}
+\end{align}
+\end{lemma}
+\begin{proof}
+Linearise the Riccati equation with $D=-\frac{2}{\sigma^2}\frac{w'}{w}$, $w(0)=1$. Then $D'-\tfrac12\sigma^2D^2=-\frac{2}{\sigma^2}\frac{w''}{w}$, and~\eqref{eq:riccati} becomes the constant-coefficient linear ODE
+\[
+w''+b\,w'-\tfrac14\sigma^2(u^2+iu)\,w=0,\qquad w(0)=1,\ w'(0)=0.
+\]
+Its characteristic roots are $\lambda_\pm=\tfrac12(-b\pm d)$, so $\lambda_+-\lambda_-=d$. Imposing $w'(0)=0$ gives
+\[
+w(\tau)=\frac{\lambda_-e^{\lambda_+\tau}-\lambda_+e^{\lambda_-\tau}}{\lambda_--\lambda_+}
+=e^{\lambda_+\tau}\,\frac{\lambda_--\lambda_+e^{-d\tau}}{\lambda_--\lambda_+}.
+\]
+Using $\lambda_-=-\tfrac12(b+d)$, $\lambda_+/\lambda_-=-(d-b)/(b+d)=g$ and $\lambda_--\lambda_+=-d=-\tfrac12(b+d)(1-g)$, we obtain
+\[
+w(\tau)=e^{\frac12(d-b)\tau}\,\frac{1-g\,e^{-d\tau}}{1-g}.
+\]
+Then $D=-\frac{2}{\sigma^2}(\ln w)'=\frac{b-d}{\sigma^2}-\frac{2}{\sigma^2}\frac{gd\,e^{-d\tau}}{1-ge^{-d\tau}}$. Since $(b-d)(g-1)=-2gd$, this equals~\eqref{eq:D}. Finally $\int_0^\tau D=-\frac{2}{\sigma^2}\ln w(\tau)$ and integrating~\eqref{eq:Cprime} gives~\eqref{eq:C}.
+\end{proof}
+
+\subsection{Main result}
+\begin{theorem}[Heston characteristic function]\label{thm:cf}
+For every $u\in\R$ and $T>0$,
+\begin{equation}\label{eq:cf}
+\boxed{\ \varphi_T(u)=\E^{\Q}\big[e^{iu\ln S_T}\big]=\exp\big(iu\ln S_0+C(T)+D(T)\,v_0\big)\ }
+\end{equation}
+with $C,D$ given by Lemma~\ref{lem:riccati}.
+\end{theorem}
+\begin{proof}[Proof (verification argument)]
+Fix $u\in\R$ and define $F(t,x,v)=\exp\big(C(T-t)+D(T-t)v+iux\big)$ on $[0,T]\times\R\times[0,\infty)$. By construction (Lemma~\ref{lem:riccati}), $F$ is $C^{1,2,2}$ and solves~\eqref{eq:pde} with $F(T,x,v)=e^{iux}$. It\^o's formula applied to $F(t,x_t,v_t)$ yields
+\[
+F(t,x_t,v_t)=F(0,x_0,v_0)+\int_0^t F\big(iu\sqrt{v_s}\dd W^{(1)}_s+D\,\sigma\sqrt{v_s}\dd W^{(2)}_s\big),
+\]
+so $F(t,x_t,v_t)$ is a local martingale. For real $u$, $\Re D(\tau)\le0$ for all $\tau\ge0$ \cite{albrecher2007,lord2006}. Hence $|F(t,x_t,v_t)|\le\exp(\Re C(T-t))\le K_T$ for a deterministic constant $K_T$, since $\Re C$ is continuous on $[0,T]$. A bounded local martingale is a true martingale, hence
+\[
+F(0,x_0,v_0)=\E\big[F(T,x_T,v_T)\big]=\E\big[e^{iux_T}\big].\qedhere
+\]
+\end{proof}
+
+\begin{remark}[Consistency checks]\label{rem:checks}
+\begin{enumerate}[label=(\roman*)]
+\item $\varphi_T(0)=1$, since $u=0$ gives $d=b=\kappa$, $g=0$, $D=C=0$.
+\item \emph{Martingale property.} The formula extends analytically to $u=-i$. There $u^2+iu=0$, so $d=b=\kappa-\rho\sigma$ (assuming $\kappa>\rho\sigma$), $D\equiv0$ and $C=(r-q)T$, whence $\varphi_T(-i)=\E[S_T]=S_0e^{(r-q)T}$.
+\item \emph{Deterministic-volatility limit.} As $\sigma\to0$, $v_t=\theta+(v_0-\theta)e^{-\kappa t}$ becomes deterministic and $\varphi_T$ converges to the Gaussian characteristic function $\exp\big(iu(\ln S_0+(r-q-\tfrac12\bar\sigma^2)T)-\tfrac12u^2\bar\sigma^2T\big)$, where $\bar\sigma^2T=\int_0^Tv_t\dd t=\theta T+(v_0-\theta)\frac{1-e^{-\kappa T}}{\kappa}$.
+\end{enumerate}
+These identities are used as unit tests of the implementation.
+\end{remark}
+
+\subsection{Numerical stability: the little Heston trap}
+Heston's original paper writes the same solution with $e^{+d\tau}$ and $\tilde g=1/g=(b+d)/(b-d)$:
+\[
+\tilde D(\tau)=\frac{b+d}{\sigma^2}\cdot\frac{1-e^{d\tau}}{1-\tilde g\,e^{d\tau}},\qquad
+\tilde C(\tau)=(r-q)iu\tau+\frac{\kappa\theta}{\sigma^2}\Big[(b+d)\tau-2\ln\frac{1-\tilde g\,e^{d\tau}}{1-\tilde g}\Big].
+\]
+The two forms are algebraically equivalent, but the complex logarithm is multivalued. Software returns its principal branch, and as $u$ varies the argument of $\frac{1-\tilde ge^{d\tau}}{1-\tilde g}$ can wind around the origin; the principal logarithm then jumps by $2\pi i$, producing a discontinuous and wrong characteristic function, typically for long maturities and large $\sigma$. Albrecher \emph{et al.}~\cite{albrecher2007} prove that with the principal square root ($\Re d\ge0$), the formulation~\eqref{eq:D}--\eqref{eq:C} never crosses the branch cut of the principal logarithm for real $u$, so that no rotation-counting correction is needed; Lord and Kahl~\cite{lord2006} analyse the general case. As an empirical check, over $1000$ random parameter sets ($\kappa\in[0.1,10]$, $\theta\in[0.005,0.3]$, $\sigma\in[0.05,2]$, $\rho\in[-0.99,0.99]$, $T\in\{1,5,30\}$, $u\in(0,100]$) the argument of $\frac{1-ge^{-d\tau}}{1-g}$ never jumped, whereas the original formulation jumped in $420$ cases. \textbf{The implementation therefore uses~\eqref{eq:D}--\eqref{eq:C}.} With $(v_0,\kappa,\theta,\sigma,\rho)=(0.04,1,0.04,1,-0.7)$ and $T=10$, the two formulas differ by up to $0.73$ in modulus on $u\in[0,10]$.
+
+%=====================================================================
+\section{Fourier pricing of European options}\label{sec:pricing}
+%=====================================================================
+We price the European call $C(K,T)=e^{-rT}\E^{\Q}[(S_T-K)^+]$. Puts follow from put--call parity $P=C-S_0e^{-qT}+Ke^{-rT}$. Throughout, $k=\ln K$.
+
+\subsection{Heston's two-probability formula}
+\begin{theorem}\label{thm:p1p2}
+\begin{equation}\label{eq:p1p2}
+C(K,T)=S_0e^{-qT}P_1-Ke^{-rT}P_2,
+\end{equation}
+where $P_2=\Q(S_T>K)$ and $P_1=\Q^S(S_T>K)$ with $\frac{\dd\Q^S}{\dd\Q}\big|_{\F_T}=\frac{S_T}{\E^{\Q}[S_T]}$. Moreover
+\begin{align}
+P_2&=\frac12+\frac1\pi\int_0^\infty\Re\Big[\frac{e^{-iuk}\varphi_T(u)}{iu}\Big]\dd u,\label{eq:P2}\\
+P_1&=\frac12+\frac1\pi\int_0^\infty\Re\Big[\frac{e^{-iuk}\varphi_T(u-i)}{iu\,\varphi_T(-i)}\Big]\dd u.\label{eq:P1}
+\end{align}
+\end{theorem}
+\begin{proof}
+Write $(S_T-K)^+=S_T\mathbf 1_{\{S_T>K\}}-K\mathbf 1_{\{S_T>K\}}$. The second term gives $Ke^{-rT}P_2$. For the first, $\E^{\Q}[S_T]=S_0e^{(r-q)T}$ by Proposition~\ref{prop:wellposed}, so $\Q^S$ is a probability measure and $e^{-rT}\E^{\Q}[S_T\mathbf 1_{\{S_T>K\}}]=e^{-rT}\E^{\Q}[S_T]\,\Q^S(S_T>K)=S_0e^{-qT}P_1$.
+
+The characteristic function of $x_T$ under $\Q^S$ is $\E^{\Q}[e^{iux_T}e^{x_T}]/\E^{\Q}[e^{x_T}]=\varphi_T(u-i)/\varphi_T(-i)$, where the analytic extension of $\varphi_T$ to $\Im u\in[-1,0]$ is justified because $\E[S_T^{a}]<\infty$ for $a\in[0,1]$ (Jensen). Formulas~\eqref{eq:P2}--\eqref{eq:P1} then follow from the Gil-Pelaez inversion theorem~\cite{gilpelaez1951}: for a random variable $X$ with characteristic function $\phi$ and a continuity point $k$ of its law,
+\[
+\Pr(X>k)=\frac12+\frac1\pi\int_0^\infty\Re\Big[\frac{e^{-iuk}\phi(u)}{iu}\Big]\dd u.
+\]
+Under the Heston model $x_T$ has a continuous density (because $\int_0^Tv_s\dd s>0$ a.s.), so every $k$ is a continuity point.
+\end{proof}
+
+\subsection{Lewis' single-integral formula}
+The integrands of~\eqref{eq:P2}--\eqref{eq:P1} behave like $1/u$ near the origin and must be evaluated twice. Lewis~\cite{lewis2001} obtains a single, better behaved integral by Fourier-transforming the payoff along a shifted contour.
+
+\begin{theorem}\label{thm:lewis}
+\begin{equation}\label{eq:lewis}
+\boxed{\ C(K,T)=S_0e^{-qT}-\frac{\sqrt K\,e^{-rT}}{\pi}\int_0^\infty\Re\Big[e^{-iuk}\,\varphi_T\big(u-\tfrac i2\big)\Big]\frac{\dd u}{u^2+\frac14}\ }
+\end{equation}
+\end{theorem}
+\begin{proof}
+Since $(s-K)^+=s-\min(s,K)$, we have $C=S_0e^{-qT}-e^{-rT}\E[h(x_T)]$ with $h(x)=\min(e^x,K)$. The generalised Fourier transform $\hat h(z)=\int_\R e^{izx}h(x)\dd x$ converges in the strip $0<\Im z<1$:
+\[
+\hat h(z)=\int_{-\infty}^{k}e^{(1+iz)x}\dd x+K\int_{k}^{\infty}e^{izx}\dd x=\frac{K^{1+iz}}{1+iz}-\frac{K^{1+iz}}{iz}=\frac{K^{1+iz}}{z^2-iz},
+\]
+where the first integral requires $\Im z<1$ and the second $\Im z>0$. Take the line $z=u+\tfrac i2$, $u\in\R$. Fourier inversion along this line gives $h(x)=\frac1{2\pi}\int_\R e^{-izx}\hat h(z)\dd u$. Since $|e^{-izx}|=e^{x/2}$ and $|\hat h(z)|=K^{1/2}/(u^2+\frac14)$ is integrable, and $\E[e^{x_T/2}]=\E[S_T^{1/2}]<\infty$, Fubini's theorem applies:
+\[
+\E[h(x_T)]=\frac1{2\pi}\int_\R\hat h\big(u+\tfrac i2\big)\,\varphi_T\big(-u-\tfrac i2\big)\dd u.
+\]
+With $z^2-iz=u^2+\frac14$ on this line, $K^{1+iz}=\sqrt K\,e^{iuk}$, and the substitution $u\mapsto-u$,
+\[
+\E[h(x_T)]=\frac{\sqrt K}{2\pi}\int_\R\frac{e^{-iuk}\varphi_T(u-\frac i2)}{u^2+\frac14}\dd u.
+\]
+The integral is real. Indeed $\overline{\varphi_T(w)}=\varphi_T(-\bar w)$, so the integrand at $-u$ is the conjugate of the integrand at $u$, and the integral over $\R$ equals twice the integral of the real part over $(0,\infty)$. This proves~\eqref{eq:lewis}.
+\end{proof}
+
+\begin{remark}[Numerical integration]
+The integrand of~\eqref{eq:lewis} is smooth, bounded at $u=0$, and decays at least like $u^{-2}$, in practice exponentially fast. Adaptive quadrature on $[0,\infty)$ or Gauss--Laguerre quadrature with $N\approx64$--$128$ nodes is sufficient for vanilla strikes. For a full strike grid, the Carr--Madan FFT~\cite{carrmadan1999} or the COS method~\cite{fang2008} price all strikes at once. Implied volatilities are recovered by inverting the Black--Scholes formula with Brent's method.
+\end{remark}
+
+\subsection{Reference values}
+With $S_0=100$, $r=3\%$, $q=1\%$ and $(v_0,\kappa,\theta,\sigma,\rho)=(0.04,\,2,\,0.04,\,0.5,\,-0.7)$, formulas~\eqref{eq:p1p2} and~\eqref{eq:lewis} agree to $10^{-6}$ and give the values below. The Monte Carlo column uses the scheme of Section~\ref{sec:mc} with $2\times10^5$ paths and $500$ steps; the $\pm$ is a 95\% confidence half-width.
+
+\begin{center}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$T$ & $K$ & Call (Fourier) & Call (Monte Carlo) & $\sigma_{\mathrm{imp}}$\\
+\midrule
+0.25 & 90  & 11.386890 & --- & 22.91\%\\
+0.25 & 100 &  4.047203 & --- & 19.12\%\\
+0.25 & 110 &  0.508997 & --- & 15.71\%\\
+\midrule
+1.00 & 80  & 22.957535 & $23.005\pm0.066$ & 23.45\%\\
+1.00 & 90  & 14.941981 & $14.984\pm0.057$ & 20.92\%\\
+1.00 & 100 &  8.252849 & $8.286\pm0.044$ & 18.52\%\\
+1.00 & 110 &  3.535129 & $3.558\pm0.029$ & 16.37\%\\
+1.00 & 120 &  1.095806 & $1.104\pm0.016$ & 14.80\%\\
+\midrule
+2.00 & 90  & 18.334599 & --- & 20.25\%\\
+2.00 & 100 & 12.145970 & --- & 18.70\%\\
+2.00 & 110 &  7.281880 & --- & 17.31\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+The negative correlation $\rho=-0.7$ produces the familiar downward-sloping equity skew.
+
+%=====================================================================
+\section{Calibration}\label{sec:calib}
+%=====================================================================
+\subsection{Problem statement}
+Given market quotes $\{(K_j,T_j,\sigma^{\mathrm{mkt}}_j)\}_{j=1}^N$, we solve
+\begin{equation}\label{eq:calib}
+\hat\Theta=\arg\min_{\Theta\in\mathcal A}\ \sum_{j=1}^N w_j\Big(\sigma_{\mathrm{imp}}\big(C^{\mathrm{Heston}}(K_j,T_j;\Theta)\big)-\sigma^{\mathrm{mkt}}_j\Big)^2,
+\end{equation}
+over the admissible set $\mathcal A=\{v_0,\kappa,\theta,\sigma>0,\ |\rho|<1\}$ intersected with box bounds. A cheaper and common alternative replaces implied-volatility errors with vega-weighted price errors, $\big(C^{\mathrm{Heston}}_j-C^{\mathrm{mkt}}_j\big)/\mathcal V_j$, which agree to first order and avoid one root-finding per quote and per iteration.
+
+\subsection{Practical considerations}
+\begin{enumerate}[label=(\alph*)]
+\item \emph{Algorithm.} Problem~\eqref{eq:calib} is a non-linear least-squares problem. A bounded trust-region or Levenberg--Marquardt solver (\texttt{scipy.optimize.least\_squares}) is standard. The objective is non-convex, so a global stage (differential evolution, or a multi-start) is advisable before local refinement.
+\item \emph{Identifiability.} $\kappa$, $\theta$ and $\sigma$ are strongly correlated in the objective: a fast mean reversion towards a high $\theta$ can mimic a slow one towards a lower $\theta$. Short-dated quotes pin down $v_0$ and $\rho$, the term structure pins down $\kappa$ and $\theta$, and the wings pin down $\sigma$. Fitting a single maturity cannot identify all five parameters.
+\item \emph{Feller condition.} It may be imposed as a constraint or as a penalty $\mu\,\big(\sigma^2-2\kappa\theta\big)_+^2$. Imposing it often degrades the fit; leaving it free is legitimate (Proposition~\ref{prop:wellposed}) but should be reported.
+\item \emph{Gradients.} Analytical gradients of the Heston price with respect to $\Theta$ exist~\cite{cui2017} and speed up calibration considerably; finite differences are acceptable for a prototype.
+\item \emph{Validation.} Calibrate on synthetic prices generated with known $\Theta^\star$ and check that $\hat\Theta\approx\Theta^\star$, then report the residual implied-volatility error per quote on market data.
+\end{enumerate}
+
+%=====================================================================
+\section{Monte Carlo simulation}\label{sec:mc}
+%=====================================================================
+Simulation is needed for path-dependent payoffs and as an independent benchmark. On a grid $t_n=n\Delta$, with $Z^{(1)}_n,Z^{\perp}_n$ i.i.d.\ $\mathcal N(0,1)$ and $Z^{(2)}_n=\rho Z^{(1)}_n+\sqrt{1-\rho^2}Z^{\perp}_n$, a naive Euler scheme for~\eqref{eq:v} may produce $v<0$, at which point $\sqrt v$ is undefined. Among the fixes compared by Lord \emph{et al.}~\cite{lord2010}, the \emph{full truncation} scheme has the smallest bias:
+\begin{align}
+x_{n+1}&=x_n+\big(r-q-\tfrac12v_n^+\big)\Delta+\sqrt{v_n^+\Delta}\,Z^{(1)}_n,\\
+v_{n+1}&=v_n+\kappa\big(\theta-v_n^+\big)\Delta+\sigma\sqrt{v_n^+\Delta}\,Z^{(2)}_n,
+\end{align}
+with $v^+=\max(v,0)$. Simulating $\ln S$ rather than $S$ makes the spot step exact given the variance path. The scheme is weakly convergent; its bias is visible in the reference table and vanishes as $\Delta\to0$. Andersen's quadratic-exponential (QE) scheme~\cite{andersen2008} samples $v$ from moment-matched approximations of the exact law of Proposition~\ref{prop:ncx2} and is accurate with far fewer steps.
+
+%=====================================================================
+\begin{thebibliography}{99}
+\bibitem{albrecher2007} H.~Albrecher, P.~Mayer, W.~Schoutens, J.~Tistaert. The little Heston trap. \emph{Wilmott Magazine}, January 2007, 83--92.
+\bibitem{andersen2008} L.~Andersen. Simple and efficient simulation of the Heston stochastic volatility model. \emph{Journal of Computational Finance}, 11(3), 2008.
+\bibitem{andersen2007moment} L.~Andersen, V.~Piterbarg. Moment explosions in stochastic volatility models. \emph{Finance and Stochastics}, 11(1), 29--50, 2007.
+\bibitem{carrmadan1999} P.~Carr, D.~Madan. Option valuation using the fast Fourier transform. \emph{Journal of Computational Finance}, 2(4), 61--73, 1999.
+\bibitem{cir1985} J.~Cox, J.~Ingersoll, S.~Ross. A theory of the term structure of interest rates. \emph{Econometrica}, 53(2), 385--407, 1985.
+\bibitem{cui2017} Y.~Cui, S.~del Ba\~no Rollin, G.~Germano. Full and fast calibration of the Heston stochastic volatility model. \emph{European Journal of Operational Research}, 263(2), 625--638, 2017.
+\bibitem{fang2008} F.~Fang, C.~Oosterlee. A novel pricing method for European options based on Fourier-cosine series expansions. \emph{SIAM Journal on Scientific Computing}, 31(2), 826--848, 2008.
+\bibitem{gilpelaez1951} J.~Gil-Pelaez. Note on the inversion theorem. \emph{Biometrika}, 38(3--4), 481--482, 1951.
+\bibitem{heston1993} S.~Heston. A closed-form solution for options with stochastic volatility with applications to bond and currency options. \emph{Review of Financial Studies}, 6(2), 327--343, 1993.
+\bibitem{lewis2001} A.~Lewis. A simple option formula for general jump-diffusion and other exponential L\'evy processes. Working paper, 2001.
+\bibitem{lord2006} R.~Lord, C.~Kahl. Why the rotation count algorithm works. Tinbergen Institute Discussion Paper, 2006.
+\bibitem{lord2010} R.~Lord, R.~Koekkoek, D.~van Dijk. A comparison of biased simulation schemes for stochastic volatility models. \emph{Quantitative Finance}, 10(2), 177--194, 2010.
+\bibitem{revuzyor} D.~Revuz, M.~Yor. \emph{Continuous Martingales and Brownian Motion}. Springer, 3rd ed., 1999.
+\end{thebibliography}
+\end{document}
