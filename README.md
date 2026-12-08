@@ -66,7 +66,7 @@ pip install pandas matplotlib networkx openpyxl numpy
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/your-username/your-repo-name.git
+   git clone https://github.com/damoneycash/macro-trading-toolkit.git
    ```
 
 2. **Run the FX flow visualizer**
