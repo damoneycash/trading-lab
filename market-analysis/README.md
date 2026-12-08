@@ -13,7 +13,7 @@ A comprehensive toolkit built in **Excel**, **VBA**, and **Python**, designed to
 | **`BSM_Model_TTE.xlsx`**              | Black-Scholes-Merton (BSM) pricing model with scenario testing for options valuation.                                                             |
 | **`COT_Report.xlsm`**                 | Commitment of Traders (COT) Excel dashboard showing net positioning by trader category. Uses VBA for dynamic chart updates.                       |
 | **`Flows.py`**                        | Python script for building directional network graphs of FX strength based on pairwise flows. Auto-embeds charts into `Weekly.xlsx`.              |
-| **`Fondamental Comparison.xlsm`**     | Macroeconomic comparison dashboard between countries with charts for inflation, GDP, current account, etc.                                        |
+| **`Fundamental Comparison.xlsm`**     | Macroeconomic comparison dashboard between countries with charts for inflation, GDP, current account, etc.                                        |
 | **`Interest Rates Probability.xlsm`** | Table and charts estimating rate hike probabilities across central banks using market-implied data.                                               |
 | **`Macro Snapshot.xlsm`**             | Quick-view dashboard showing high-level macro indicators by country with historical charts.                                                       |
 | **`Weekly.xlsx`**                     | Multi-sheet Excel workbook with embedded FX network charts for each trading day (`MONDAY` to `FRIDAY`) and summary views (`WEEKLY`, `YESTERDAY`). |
